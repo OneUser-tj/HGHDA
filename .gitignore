@@ -1,0 +1,21 @@
+# Virtual environment
+HGHDA-main/venv/
+
+# macOS
+.DS_Store
+
+# VS Code
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Model outputs / results
+HGHDA-main/results/
+*.out
+
+# Data artifacts
+*.log
