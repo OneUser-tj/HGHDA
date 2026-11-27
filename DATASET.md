@@ -1,0 +1,94 @@
+# Dataset Construction
+
+This document describes how the datasets in `src/dataset-evidence/` and
+`src/dataset-path/` are constructed. All relations are scraped from the
+**HERB 2.0** database ([Gao et al., Nucleic Acids Research, 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC11701625/),
+http://herb.ac.cn/v2).
+
+## 1. Entity-relation files (shared by both datasets)
+
+The heterogeneous network consists of four entity types and three relations.
+Entity IDs are internal renumberings (`HERBxxxxx`, `HBINxxxxx`, `HBTARxxxxx`,
+`HBDISxxxxx`).
+
+| File | Relation | Records | Entities | Provenance in HERB 2.0 |
+|---|---|---|---|---|
+| `H_C.txt` | herb – ingredient | 27,581 | 568 herbs, 11,669 ingredients | Built-in herb–ingredient associations; herb/ingredient catalogs de-duplicated from multiple authoritative TCM databases (TCMSP, TCMID, SymMap, BATMAN-TCM, ETCM, etc.) |
+| `C_P.txt` | ingredient – gene target | 93,969 | 5,092 ingredients, 10,933 targets | Ingredient–target associations supported by (i) curated PubMed references (Stanza NLP + manual curation, graded A/B/C), (ii) high-throughput experiment DEGs (GEO/CREEDS re-analysis, \|log2FC\|≥0.5, P≤0.05), (iii) authorized databases (TTD) |
+| `P_D.txt` | gene target – disease | 45,551 | 5,475 targets, 1,329 diseases | Target–disease links from curated references and disease high-throughput experiment DEGs; disease terminology standardized against DisGeNET and cross-referenced with OMIM, HPO, Disease Ontology |
+
+Disease universe note: the 1,329 diseases of `P_D.txt` define the disease
+universe; both datasets' H-D files cover exactly this set.
+
+## 2. Herb–disease positives: two variants
+
+### 2.1 `dataset-evidence` (evidence-enhanced, the original dataset)
+
+`H_D.txt` contains **32,415** positives in two parts:
+
+1. **Evidence-based records (9,588)** — herb–disease associations with direct
+   support in HERB 2.0 (clinical trials, high-throughput experiments and
+   literature-curated references). These pairs cannot be reproduced from
+   `H_C/C_P/P_D` by path composition.
+2. **Path-inferable records (22,827)** — pairs reachable via
+   `H-C → C-P → P-D` path composition. HERB 2.0 itself publishes such
+   statistically inferred indirect associations (Fisher's exact test with BH
+   correction, FDR < 0.01, using ingredients/targets as middle components),
+   which this set is consistent with.
+
+### 2.2 `dataset-path` (pure path inference, paper-style)
+
+`H_D.txt` contains **436,908** positives derived **exclusively** by path
+composition, reproducing the construction of the paper's TCM-suite dataset:
+
+```
+(h, d) ∈ H-D  ⟺  ∃ c, p : (h,c) ∈ H-C  ∧  (c,p) ∈ C-P  ∧  (p,d) ∈ P-D
+```
+
+Rebuild it with:
+
+```bash
+python tools/build_path_dataset.py src/dataset-evidence src/dataset-path
+```
+
+The script recomputes the closure, regenerates the negative pool, and copies
+the relation and embedding files. Note: the closure is dense (57.9% of the
+568×1,329 universe), so the negative pool (317,964) is smaller than the
+per-fold positive count during training.
+
+## 3. Pre-trained embeddings
+
+The model consumes fixed 64-d embeddings for all H_C ingredients
+(`compound_embedding-64.txt`, 11,669 rows) and all C_P targets
+(`protein_low.txt`, 10,933 rows), in the entity order established by
+`src/rating.py` (first-appearance order in `H_C.txt` / `C_P.txt`).
+
+- **Compounds**: SMILES → RDKit Morgan fingerprints (radius 2, 1024 bits)
+  → pairwise Tanimoto similarity matrix → autoencoder → 64-d. The generator
+  script is `generate_compound_embeddings.py` (see commit `1c0d8ec`; requires
+  RDKit).
+- **Proteins**: protein sequences (`all_protein_sequences.txt`) → pairwise
+  sequence similarity (Biopython, per the HGHDA paper) → autoencoder → 64-d.
+
+Embeddings are trained separately from the main model, following the HGHDA
+paper's two-stage design (similarity matrices → compact embeddings).
+
+## 4. Negative samples
+
+All known H-D pairs are positives (rating 1). At training time
+(`src/util/io.py`) an equal number of negatives is sampled at random without
+replacement from `negativehdlist.txt`, the pool of all herb–disease pairs in
+the universe **not** present in `H_D.txt` (rating 0). The pool is regenerated
+per dataset variant by `tools/build_path_dataset.py`; the pool shipped with
+`dataset-evidence` was generated for a 542-herb snapshot and does not overlap
+the positives.
+
+## 5. Switching between datasets
+
+Configuration option `dataset.setup` selects the dataset directory
+(default `./dataset`):
+
+```
+dataset.setup=-dir ./dataset-path        # paper-style pure path inference
+dataset.setup=-dir ./dataset-evidence    # evidence-enhanced
+```

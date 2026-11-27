@@ -1,21 +1,44 @@
-# Virtual environment
+# Virtual environments
+.venv/
+venv/
+env/
 HGHDA-main/venv/
 
 # macOS
 .DS_Store
-
-# VS Code
-.vscode/
 
 # Python
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
+.Python
+
+# IDE
+.vscode/
+.idea/
 
 # Model outputs / results
+results/
 HGHDA-main/results/
 *.out
+tmp/
+
+# Logs
+*.log
+
+# Archives
+*.tar.gz
+*.zip
 
 # Data artifacts
-*.log
+dataset/
+!src/dataset/
+!src/dataset-evidence/
+!src/dataset-path/
+!src/dataset-herb20/
+
+# Misc
+nul
+tmp_compare/
+Herb-disease-herb20-Statistical-optimized/
