@@ -2,68 +2,127 @@
   HGHDA
 </h1>
 
-Dual-channel hypergraph convolutional network for predicting herb-disease associations
-## &#x1F4C2;Experimental Results
+基于双通道超图卷积网络（Dual-channel Hypergraph Convolutional Network）预测中药（herb）-疾病（disease）关联。
+本仓库在论文《Dual-channel hypergraph convolutional network for predicting herb–disease associations》（Briefings in Bioinformatics, 2024）官方代码基础上，将数据源由 TCM-suite 替换为 HERB 2.0 数据库，并重构了数据集构建流程。
 
-1. Contains the results of the experiment and the results of the comparison algorithm such as
-   - Randomly_shuffled_graph file is an experimental result for randomly shuffled graphs
-   - c_tanimoto_sim file is the model result after calculating the effective component similarity using tanimoto coefficients
-   - cold_start file is the result of a cold-start experiment
-   - result file is the result of the model and comparison algorithm
-## &#x1F4C3;Dataset
-Original data can be viewed by clicking on zenodo [here](https://zenodo.org/records/10432947)
+## 📂 目录说明
 
-The datasets used in this repository (`src/dataset-evidence/`, `src/dataset-path/`)
-are scraped from HERB 2.0 and are described in [DATASET.md](DATASET.md), including
-how the H-D positives, relations, pre-trained embeddings and negative samples are
-constructed, and how to rebuild the paper-style pure path-inference dataset with
-`tools/build_path_dataset.py`.
-## 🚀 Installation
+`HGHDA-main/` 为论文作者发布的原版代码与实验结果（未改动），其中：
 
-Installation of the project runtime environment，First you can create a virtual environment for the project:
-```bash
-$ python -m venv [your env name]
+- `cold_start/`：冷启动实验结果
+- `c_tanimoto_sim/`：使用 Tanimoto 系数计算有效成分相似度后的模型结果
+- `randomly_shuffled_graph/`：随机打乱图的实验结果
+- `result/`：模型与对比算法的结果
+
+本仓库的主要工作在 `src/` 与 `tools/` 下。
+
+## 🗂️ 数据集与构建方式（重点）
+
+仓库提供两个数据集，均来源于 **HERB 2.0 数据库**（[Gao et al., Nucleic Acids Research, 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC11701625/)，http://herb.ac.cn/v2）爬取整理。
+完整构建文档见 [DATASET.md](DATASET.md)，各数据集目录下另有中文 README。
+
+### 实体-关系网络（两个数据集共用）
+
+四种实体：中药（herb）、成分（ingredient）、基因靶点（target）、疾病（disease），内部编号为 `HERBxxxxx` / `HBINxxxxx` / `HBTARxxxxx` / `HBDISxxxxx`。
+
+| 文件 | 关系 | 规模 | HERB 2.0 中的出处 |
+|---|---|---|---|
+| `H_C.txt` | 中药-成分 | 27,581 条（568 药 × 11,669 成分） | 内置 herb-ingredient 关系，由多个权威中药库（TCMSP、TCMID、SymMap、BATMAN-TCM、ETCM 等）去重整合 |
+| `C_P.txt` | 成分-靶点 | 93,969 条（5,092 成分 × 10,933 靶点） | 文献策展（PubMed + Stanza NLP + 人工整理，分 A/B/C 级）、高通量实验差异基因（GEO/CREEDS 重分析）、权威数据库（TTD） |
+| `P_D.txt` | 靶点-疾病 | 45,551 条（5,475 靶点 × 1,329 疾病） | 文献策展与疾病高通量实验差异基因；疾病术语与 DisGeNET/OMIM/HPO/DO 对齐 |
+
+疾病全集由 `P_D.txt` 定义（1,329 个），两个数据集的 H-D 文件覆盖的疾病集合与之完全一致。
+
+### H-D 正样本的两种构建口径
+
+**① `src/dataset-evidence/`（证据增强数据集，原始数据）**——H-D 32,415 条，由两部分构成：
+
+1. **证据关联 9,588 条**：HERB 2.0 中有直接证据（临床试验、高通量实验、文献策展）的 herb-disease 记录。这部分**无法**由 H-C→C-P→P-D 路径推出。
+2. **路径推断 22,827 条**：能由三层关系路径复合推出的对，与 HERB 2.0 官方统计推断的间接关联（Fisher 精确检验 + BH 校正，FDR<0.01）口径一致。
+
+**② `src/dataset-path/`（纯路径推断数据集，论文 TCM-suite 同款构建）**——H-D 436,908 条，**全部**由路径复合推出：
+
 ```
-Activate the virtual environment:
-```bash
-$ source [your env name]/bin/activate
-```
-Install project dependencies:
-```bash
-$ pip install -r requirements.txt
+(h, d) ∈ H-D  ⟺  ∃ c, p : (h,c) ∈ H-C  ∧  (c,p) ∈ C-P  ∧  (p,d) ∈ P-D
 ```
 
-## &#x1F3C3; Running
-Go to the project directory:
-```bash
-$ cd Project_Path/src
-```
-Run the main.py file in the src folder：
-```bash
-$ python main.py
-```
-##  🛠️ Configuration
-The model can be configured via HGHDA.conf in the src folder
- - datapath:Set the file path of the dataset
- - dataset.setup:Set the dataset directory (default ./dataset). H_C/C_P/P_D, embeddings and negativehdlist.txt are loaded from this directory. Two datasets are provided:
-   - `dataset-path`: H-D positives derived purely from H-C + C-P + P-D path composition (same construction as the paper's TCM-suite dataset), built by `tools/build_path_dataset.py`
-   - `dataset-evidence`: H-D positives = path-inferred + evidence-based associations from HERB 2.0 (see each dataset's README.md)
- - ratings.setup:Defaults to -columns 0 1 2 (herb,disease,rating)
- - evaluation.setup:Folds for cross validation
- - num.factors:the number of latent factors
- - num.max.epoch:the maximum number of epoch for algorithms.
- - output.setup:the directory path of output results
+可用脚本一键重建（复现论文 TCM-suite 数据集的构建方式）：
 
-## &#x1F685; Benchmarks
-1. For the baseline code of the comparison algorithm, we give the relevant links.
-   - Please refer the code of BiGI [here](https://github.com/caojiangxia/BiGI)
-   - Please refer the code of SMGCL [here](https://github.com/Jcmorz/SMGCL)
-   - Please refer the code of MilGNet [here](https://github.com/gu-yaowen/MilGNet)
-   - Please refer the code of LHGCE [here](https://github.com/shahinghasemi/LHGCE)
-   - Please refer the code of HGNNLDA [here](https://github.com/dayunliu/HGNNLDA/tree/main)
-2. For the HTInet algorithm, we performed a simple replication of it, using herb-component, component-target, and target-disease association data in experiments. For SMGCL, we use the similarity of effective components to obtain the similarity of herbs and the similarity of targets to obtain the similarity of diseases as their inputs.
-3. With respect to the parameter settings involved in running these algorithms, we either explicitly adopted the default settings recommended by their publications or set their associated parameters to the same or similar values as HGHDA.
+```bash
+python tools/build_path_dataset.py src/dataset-evidence src/dataset-path
+```
+
+该脚本计算路径闭包、重新生成负样本池，并复用关系与 embedding 文件。
+
+### 预训练 embedding
+
+模型使用固定的 64 维 embedding，行序与 `H_C.txt` / `C_P.txt` 的实体顺序一一对应：
+
+- **成分** `compound_embedding-64.txt`（11,669 行）：SMILES → RDKit Morgan 指纹（radius 2，1024 bits）→ Tanimoto 相似度矩阵 → 自编码器压缩至 64 维
+- **靶点** `protein_low.txt`（10,933 行）：蛋白序列（`all_protein_sequences.txt`）→ 序列相似度（Biopython）→ 自编码器压缩至 64 维
+
+### 负样本
+
+所有已知 H-D 对作为正样本（rating=1）；训练时（`src/util/io.py`）从 `negativehdlist.txt` 中随机采样与正样本等量的负样本（rating=0）。负样本池 = 药×疾病全集剔除正样本后的所有对。
+
+### 切换数据集
+
+配置项 `dataset.setup` 指定数据集目录（默认 `./dataset`），`H_C/C_P/P_D`、embedding 与负样本池均从该目录加载：
+
+```
+dataset.setup=-dir ./dataset-path        # 论文式纯路径推断数据集
+dataset.setup=-dir ./dataset-evidence    # 证据增强数据集
+```
+
+## 🚀 安装
+
+创建虚拟环境并安装依赖：
+
+```bash
+python -m venv .venv
+source .venv/bin/activate      # Windows: .venv/Scripts/activate
+pip install -r requirements.txt
+```
+
+## 🏃 运行
+
+进入 `src/` 目录，用 `main.py` 加载相应配置：
+
+```bash
+cd src
+python main.py ./HGHDA.conf            # dataset-path，标准 5 折交叉验证
+python main.py ./HGHDA_cold.conf       # dataset-path，冷启动（按 herb 分组）
+python main.py ./HGHDA_std.conf        # dataset-path，标准 5 折（同 HGHDA.conf）
+python main.py ./HGHDA_evidence.conf   # dataset-evidence，标准 5 折
+```
+
+注意：本机为 CPU（tensorflow-cpu）环境；不要并行运行两个训练进程。
+
+## 🛠️ 配置说明
+
+模型通过 `src/` 下的 `.conf` 文件配置：
+
+- `datapath`：H_D 数据文件路径
+- `dataset.setup`：数据集目录（见上节）
+- `ratings.setup`：列映射，默认 `-columns 0 1 2`（herb, disease, rating）
+- `evaluation.setup`：交叉验证折数，`-cv 5` 标准 5 折；`-cv 5 -cold` 冷启动 5 折
+- `num.factors`：隐因子维度（默认 64）
+- `num.max.epoch`：最大训练轮数（默认 4）
+- `output.setup`：结果输出目录
+
+## 🚄 Benchmarks
+
+1. 对比算法基线代码链接：
+   - BiGI：https://github.com/caojiangxia/BiGI
+   - SMGCL：https://github.com/Jcmorz/SMGCL
+   - MilGNet：https://github.com/gu-yaowen/MilGNet
+   - LHGCE：https://github.com/shahinghasemi/LHGCE
+   - HGNNLDA：https://github.com/dayunliu/HGNNLDA/tree/main
+2. HTInet 为简单复现，使用 herb-component、component-target、target-disease 关联数据实验；SMGCL 使用有效成分相似度（成分→药）与靶点相似度（靶点→疾病）作为输入。
+3. 上述算法的参数采用论文推荐默认值，或与 HGHDA 相同/相近的设置。
+
+原始 TCM-suite 数据：https://zenodo.org/records/10432947
+
 ## ⚖️ License
 
-The code in this package is licensed under the MIT License.
-</details>
+本项目代码基于 MIT License 发布。
