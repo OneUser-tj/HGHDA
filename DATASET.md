@@ -3,19 +3,60 @@
 This document describes how the datasets in `src/dataset-evidence/` and
 `src/dataset-path/` are constructed. All relations are scraped from the
 **HERB 2.0** database ([Gao et al., Nucleic Acids Research, 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC11701625/),
-http://herb.ac.cn/v2).
+http://herb.ac.cn/v2, mirror http://47.92.70.12).
+
+## 0. Data acquisition (how the scraping works)
+
+The HERB 2.0 website is a single-page application; every page URL returns an
+empty HTML shell and all data is rendered by JavaScript calling one backend
+endpoint:
+
+```
+POST http://herb.ac.cn/chedi/api/      (or http://47.92.70.12/chedi/api/)
+Content-Type: application/json
+{"func_name": "<verb>", ...verb-specific params...}
+```
+
+Seven verbs exist: `search_api`, `detail_api`, `browse_api`, `paper_api`,
+`paper_detail_api`, `experiment_api`, `experiment_detail_api`. The dataset
+relations come from the `detail_api` response tables:
+
+| `detail_api` table | Feeds file |
+|---|---|
+| `herb_ingredient` (ingredient id/name/alias/formula/**Canonical SMILES**) | `H_C.txt` |
+| `ingredient_target` | `C_P.txt` |
+| `target_disease` (curated cross-references) | `P_D.txt` |
+| `drug_paper_disease` + clinical/experiment records | evidence part of `H_D.txt` |
+| `herb_disease` (statistical enrichment, p-value + FDR_BH columns) | inferred part of `H_D.txt` |
+
+`detail_api` requires three parameters: `key_id` (entity id), `label`
+(category: `Herb`/`Ingredient`/`Target`/`Disease`, must match the id prefix),
+and `v` (pass the id again). Example:
+
+```bash
+curl -X POST "http://47.92.70.12/chedi/api/" -H "Content-Type: application/json" \
+  -d '{"func_name":"detail_api","key_id":"HERB003444","label":"Herb","v":"HERB003444"}'
+```
+
+Caveats: responses are served as `text/html` even on success (branch on HTTP
+status, not Content-Type); an unknown id returns HTTP 500; `detail_api` has no
+server-side pagination (a well-studied herb can return ~800 KB in one call);
+call latency is 0.2–1.5 s per request — crawl serially and politely.
+`browse_api` pages through the full entity catalogs (herb / ingredient /
+target / disease).
 
 ## 1. Entity-relation files (shared by both datasets)
 
 The heterogeneous network consists of four entity types and three relations.
-Entity IDs are internal renumberings (`HERBxxxxx`, `HBINxxxxx`, `HBTARxxxxx`,
-`HBDISxxxxx`).
+Entity IDs are HERB 2.0 **native** ids (`HERBxxxxxx`, `HBINxxxxxx`,
+`HBTARxxxxxx`, `HBDISxxxxxx`), so every row can be traced back to the HERB
+website (e.g. `/Detail/?v=HBIN000774&label=Ingredient`).
 
 | File | Relation | Records | Entities | Provenance in HERB 2.0 |
 |---|---|---|---|---|
-| `H_C.txt` | herb – ingredient | 27,581 | 568 herbs, 11,669 ingredients | Built-in herb–ingredient associations; herb/ingredient catalogs de-duplicated from multiple authoritative TCM databases (TCMSP, TCMID, SymMap, BATMAN-TCM, ETCM, etc.) |
-| `C_P.txt` | ingredient – gene target | 93,969 | 5,092 ingredients, 10,933 targets | Ingredient–target associations supported by (i) curated PubMed references (Stanza NLP + manual curation, graded A/B/C), (ii) high-throughput experiment DEGs (GEO/CREEDS re-analysis, \|log2FC\|≥0.5, P≤0.05), (iii) authorized databases (TTD) |
-| `P_D.txt` | gene target – disease | 45,551 | 5,475 targets, 1,329 diseases | Target–disease links from curated references and disease high-throughput experiment DEGs; disease terminology standardized against DisGeNET and cross-referenced with OMIM, HPO, Disease Ontology |
+| `H_C.txt` | herb – ingredient | 27,581 | 568 herbs, 11,669 ingredients | `herb_ingredient` table; herb/ingredient catalogs de-duplicated from multiple authoritative TCM databases (TCMSP, TCMID, SymMap, BATMAN-TCM, ETCM, etc.) |
+| `C_P.txt` | ingredient – gene target | 93,969 | 5,092 ingredients, 10,933 targets | `ingredient_target` table; supported by (i) curated PubMed references (Stanza NLP + manual curation, graded A/B/C), (ii) high-throughput experiment DEGs (GEO/CREEDS re-analysis, \|log2FC\|≥0.5, P≤0.05), (iii) authorized databases (TTD) |
+| `P_D.txt` | gene target – disease | 45,551 | 5,475 targets, 1,329 diseases | `target_disease` table (curated cross-references); disease terminology standardized against DisGeNET and cross-referenced with OMIM, HPO, Disease Ontology |
 
 Disease universe note: the 1,329 diseases of `P_D.txt` define the disease
 universe; both datasets' H-D files cover exactly this set.
@@ -27,14 +68,15 @@ universe; both datasets' H-D files cover exactly this set.
 `H_D.txt` contains **32,415** positives in two parts:
 
 1. **Evidence-based records (9,588)** — herb–disease associations with direct
-   support in HERB 2.0 (clinical trials, high-throughput experiments and
-   literature-curated references). These pairs cannot be reproduced from
-   `H_C/C_P/P_D` by path composition.
-2. **Path-inferable records (22,827)** — pairs reachable via
-   `H-C → C-P → P-D` path composition. HERB 2.0 itself publishes such
-   statistically inferred indirect associations (Fisher's exact test with BH
-   correction, FDR < 0.01, using ingredients/targets as middle components),
-   which this set is consistent with.
+   support in HERB 2.0 (`drug_paper_disease` rows backed by clinical trials,
+   high-throughput experiments and literature-curated references). These pairs
+   cannot be reproduced from `H_C/C_P/P_D` by path composition.
+2. **Inferred records (22,827)** — taken from HERB 2.0's own `herb_disease`
+   table: statistically inferred indirect associations (Fisher's exact test
+   with BH correction, FDR < 0.01, ingredients/targets as middle components).
+   This set is a subset of the path closure (reachable via
+   `H-C → C-P → P-D`), which is why it looks "path-inferable", but the actual
+   source is HERB's official inference table, not a locally computed closure.
 
 ### 2.2 `dataset-path` (pure path inference, paper-style)
 

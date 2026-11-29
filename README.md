@@ -23,13 +23,13 @@
 
 ### 实体-关系网络（两个数据集共用）
 
-四种实体：中药（herb）、成分（ingredient）、基因靶点（target）、疾病（disease），内部编号为 `HERBxxxxx` / `HBINxxxxx` / `HBTARxxxxx` / `HBDISxxxxx`。
+四种实体：中药（herb）、成分（ingredient）、基因靶点（target）、疾病（disease），ID 为 HERB 2.0 原生编号（`HERBxxxxxx` / `HBINxxxxxx` / `HBTARxxxxxx` / `HBDISxxxxxx`），每条都可回溯到官网页面。
 
-| 文件 | 关系 | 规模 | HERB 2.0 中的出处 |
+| 文件 | 关系 | 规模 | HERB 2.0 中的来源（`detail_api` 表） |
 |---|---|---|---|
-| `H_C.txt` | 中药-成分 | 27,581 条（568 药 × 11,669 成分） | 内置 herb-ingredient 关系，由多个权威中药库（TCMSP、TCMID、SymMap、BATMAN-TCM、ETCM 等）去重整合 |
-| `C_P.txt` | 成分-靶点 | 93,969 条（5,092 成分 × 10,933 靶点） | 文献策展（PubMed + Stanza NLP + 人工整理，分 A/B/C 级）、高通量实验差异基因（GEO/CREEDS 重分析）、权威数据库（TTD） |
-| `P_D.txt` | 靶点-疾病 | 45,551 条（5,475 靶点 × 1,329 疾病） | 文献策展与疾病高通量实验差异基因；疾病术语与 DisGeNET/OMIM/HPO/DO 对齐 |
+| `H_C.txt` | 中药-成分 | 27,581 条（568 药 × 11,669 成分） | `herb_ingredient`（目录由 TCMSP、TCMID、SymMap、BATMAN-TCM、ETCM 等多库去重整合） |
+| `C_P.txt` | 成分-靶点 | 93,969 条（5,092 成分 × 10,933 靶点） | `ingredient_target`（文献策展 A/B/C 级 + 高通量实验 DEG + TTD 等数据库） |
+| `P_D.txt` | 靶点-疾病 | 45,551 条（5,475 靶点 × 1,329 疾病） | `target_disease`（curated cross-reference；疾病术语与 DisGeNET/OMIM/HPO/DO 对齐） |
 
 疾病全集由 `P_D.txt` 定义（1,329 个），两个数据集的 H-D 文件覆盖的疾病集合与之完全一致。
 
@@ -37,8 +37,8 @@
 
 **① `src/dataset-evidence/`（证据增强数据集，原始数据）**——H-D 32,415 条，由两部分构成：
 
-1. **证据关联 9,588 条**：HERB 2.0 中有直接证据（临床试验、高通量实验、文献策展）的 herb-disease 记录。这部分**无法**由 H-C→C-P→P-D 路径推出。
-2. **路径推断 22,827 条**：能由三层关系路径复合推出的对，与 HERB 2.0 官方统计推断的间接关联（Fisher 精确检验 + BH 校正，FDR<0.01）口径一致。
+1. **证据关联 9,588 条**：HERB 2.0 中有直接证据（`drug_paper_disease`：临床试验、高通量实验、文献策展）的 herb-disease 记录。这部分**无法**由 H-C→C-P→P-D 路径推出。
+2. **推断关联 22,827 条**：取自 HERB 2.0 官方的 `herb_disease` 统计推断表（Fisher 精确检验 + BH 校正，FDR<0.01，成分/靶点作中间层）。这部分恰好都是路径可推断的，但**来源是 HERB 官方推断表**，不是本地算的路径闭包。
 
 **② `src/dataset-path/`（纯路径推断数据集，论文 TCM-suite 同款构建）**——H-D 436,908 条，**全部**由路径复合推出：
 
