@@ -21,6 +21,22 @@
 仓库提供两个数据集，均来源于 **HERB 2.0 数据库**（[Gao et al., Nucleic Acids Research, 2025](https://pmc.ncbi.nlm.nih.gov/articles/PMC11701625/)，http://herb.ac.cn/v2）爬取整理。
 完整构建文档见 [DATASET.md](DATASET.md)，各数据集目录下另有中文 README。
 
+### 数据获取方式（怎么爬的）
+
+HERB 2.0 官网是单页应用，页面 URL 本身只返回空 HTML 壳，全部数据由前端调用同一个后端接口渲染。因此数据不是从网页抓的，而是从**数据接口**爬的：
+
+```
+POST http://herb.ac.cn/chedi/api/        （镜像：http://47.92.70.12/chedi/api/）
+Content-Type: application/json
+
+{"func_name": "detail_api", "key_id": "HERB003444", "label": "Herb", "v": "HERB003444"}
+```
+
+- 接口按 `func_name` 分发，共 7 个：`search_api` / `detail_api` / `browse_api` / `paper_api` / `paper_detail_api` / `experiment_api` / `experiment_detail_api`
+- `detail_api` 需三个参数：`key_id`（实体 ID）、`label`（类别 Herb/Ingredient/Target/Disease）、`v`（同 ID 再传一次）
+- 全量实体清单用 `browse_api` 翻页获取（药/成分/靶点/疾病四类目录），再逐实体调 `detail_api` 拉取关联表
+- 坑点：响应 Content-Type 一律是 text/html（成功与否要看 HTTP 状态码，ID 不存在返回 500）；`detail_api` 无服务端分页，单味研究透彻的药响应可达 ~800KB；单次调用 0.2–1.5 秒，需串行礼貌爬取
+
 ### 实体-关系网络（两个数据集共用）
 
 四种实体：中药（herb）、成分（ingredient）、基因靶点（target）、疾病（disease），ID 为 HERB 2.0 原生编号（`HERBxxxxxx` / `HBINxxxxxx` / `HBTARxxxxxx` / `HBDISxxxxxx`），每条都可回溯到官网页面。
