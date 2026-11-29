@@ -37,6 +37,20 @@ Content-Type: application/json
 - 全量实体清单用 `browse_api` 翻页获取（药/成分/靶点/疾病四类目录），再逐实体调 `detail_api` 拉取关联表
 - 坑点：响应 Content-Type 一律是 text/html（成功与否要看 HTTP 状态码，ID 不存在返回 500）；`detail_api` 无服务端分页，单味研究透彻的药响应可达 ~800KB；单次调用 0.2–1.5 秒，需串行礼貌爬取
 
+### 爬取链路（herb → ingredient → protein → disease）
+
+爬虫不是按类别独立全量抓取，而是**沿关联链路逐层遍历**，这解释了文件中逐层收缩的子集结构：
+
+```
+① browse_api 取药材目录（经筛选的 568 味，HERB 共 6,892 味）
+② 每味药 detail_api → herb_ingredient 表 → H_C（568 药 × 11,669 成分）
+③ 对每个成分 detail_api → ingredient_target 表 → C_P（仅 5,092/11,669 个成分有靶点 → 10,933 靶点）
+④ 对每个靶点 detail_api → target_disease 表 → P_D（仅 5,475/10,933 个靶点有疾病记录 → 1,329 疾病）
+⑤ 按 H-D 疾病口径收拢：P_D 疾病全集与 H_D 疾病集逐条相等（1,329 = 1,329）
+```
+
+遗留问题：起点药材目录的筛选口径（568 味）已不可考，可能要求同时有成分记录和一定质量的 H-D 记录。
+
 ### 实体-关系网络（两个数据集共用）
 
 四种实体：中药（herb）、成分（ingredient）、基因靶点（target）、疾病（disease），ID 为 HERB 2.0 原生编号（`HERBxxxxxx` / `HBINxxxxxx` / `HBTARxxxxxx` / `HBDISxxxxxx`），每条都可回溯到官网页面。

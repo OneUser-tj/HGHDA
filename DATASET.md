@@ -45,6 +45,21 @@ call latency is 0.2–1.5 s per request — crawl serially and politely.
 `browse_api` pages through the full entity catalogs (herb / ingredient /
 target / disease).
 
+The crawl followed the association chain **herb → ingredient → protein →
+disease** rather than dumping each category independently, which explains the
+layered subset structure of the files:
+
+1. `browse_api` fetched the herb catalog (568 of HERB's 6,892 herbs, after an
+   upstream filter whose exact criteria are no longer recoverable);
+2. per-herb `detail_api` → `herb_ingredient` table → `H_C.txt`
+   (568 herbs × 11,669 ingredients);
+3. per-ingredient `detail_api` → `ingredient_target` table → `C_P.txt`
+   (only 5,092 of the 11,669 ingredients have targets → 10,933 targets);
+4. per-target `detail_api` → `target_disease` table → `P_D.txt`
+   (only 5,475 of the 10,933 targets have disease records → 1,329 diseases);
+5. the disease universe was then aligned with H-D: `P_D`'s disease set and
+   `H_D`'s disease set are exactly equal (1,329 = 1,329).
+
 ## 1. Entity-relation files (shared by both datasets)
 
 The heterogeneous network consists of four entity types and three relations.
