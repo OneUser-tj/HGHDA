@@ -36,7 +36,8 @@ class HDR(object):
             i = 1
             if self.evaluation.contains('-cold'):
                 print('Running cold-start cross validation...')
-                for train,test in DataSplit.coldStartCrossValidation(self.trainingData,k):
+                seed = int(self.evaluation['-seed']) if self.evaluation.contains('-seed') else 42
+                for train,test in DataSplit.coldStartCrossValidation(self.trainingData,k,seed=seed):
                     fold = '['+str(i)+']'
                     recommender = self.config['model.name'] + "(self.config,train,test,fold)"
                     mDict[i] = eval(recommender).execute()
